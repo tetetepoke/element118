@@ -13,7 +13,7 @@ export default defineConfig({
       // the one-file 2D build (scripts/build-single-html.py) sets E118_SINGLE and leaves the 3D page out
       input: process.env.E118_SINGLE
         ? { main: resolve(__dirname, 'index.html') }
-        : { main: resolve(__dirname, 'index.html'), proto3d: resolve(__dirname, '3d/index.html'), chapter1: resolve(__dirname, 'chapter1/index.html'), chapter2: resolve(__dirname, 'chapter2/index.html') },
+        : { main: resolve(__dirname, 'index.html'), proto3d: resolve(__dirname, '3d/index.html'), chapter1: resolve(__dirname, 'chapter1/index.html'), chapter2: resolve(__dirname, 'chapter2/index.html'), chapter3: resolve(__dirname, 'chapter3/index.html') },
     },
   },
   server: { host: true },
