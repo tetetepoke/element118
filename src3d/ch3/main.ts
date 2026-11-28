@@ -1230,18 +1230,19 @@ function onScan() {
   if (t.mat === 'sphalerite' && level(S.k, ZN) < 1) S.k.el[ZN] = 1;
   persist();
 }
-function makeFromDesign(d: ToolDesign) {
+function makeFromDesign(d: ToolDesign): Tool | null {
   const need: Record<string, number> = {};
   for (const id of Object.values(d)) if (id) need[id] = (need[id] ?? 0) + 1;
-  if (Object.entries(need).some(([id, n]) => (S.inv[id] ?? 0) < n)) { ui.toast('部品が足りない。'); return; }
+  if (Object.entries(need).some(([id, n]) => (S.inv[id] ?? 0) < n)) { ui.toast('部品が足りない。'); return null; }
   const t = makeTool(d);
-  if (!t) return;
+  if (!t) return null;
   for (const id of Object.values(d)) if (id) S.inv[id]--;
   tools.push(t);
   equip(t);
   sfx.chime(true);
   ui.toast(`CREATE　${t.name}　（切る ${t.stats.cut} / 突く ${t.stats.pierce} / たたく ${t.stats.impact}）`, true, 4000);
   persist();
+  return t;
 }
 function openBag() {
   if (cutscene || fx.active) return;
