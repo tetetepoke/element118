@@ -11,6 +11,7 @@ import { CHAPTER2_LAYERS, CHAPTER2_ENCOUNTERS, location as mapLocation } from '.
 registerWildlifeMaterials();
 import { caveDust } from '../world/caveLife';
 import { registerChapter2Data, SMELT, SN } from './data';
+import { readClearedSave, applyCarryOver } from '../core/carryOver';
 registerChapter2Data();
 import { setGround } from '../world/ground';
 import { mineGround, ceilAt, heightAt, waterAt, zoneAt, SPOTS, ZONES, type Zone } from './world/mine';
@@ -756,7 +757,7 @@ function showEnd() {
   e.innerHTML = `<div class="c">CHAPTER 2　COMPLETE</div><div class="t">第2章　銅の灯、天の脈</div>
     <div class="d">DISCOVERED　${d} / 118</div>
     <div class="q">天晶脈の「天」とは、何なのか。<br>キュプラは、どこから落ちてきたのか。<br>仮面の文字は、何を意味しているのか。<br>根は、どこから始まっているのか。</div>
-    <div class="d">つづく</div><div><button class="bigbtn" id="bCont2">このまま探索する</button></div>`;
+    <div class="d">つづく</div><div class="end-actions"><a class="bigbtn" href="../chapter3/">第3章へ進む</a><button class="bigbtn" id="bCont2">このまま探索する</button></div>`;
   e.style.display = 'flex';
   $('bCont2').onclick = async () => {
     e.style.display = 'none';
@@ -1254,6 +1255,15 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
+// a cleared chapter 1 on this device: bring its codex, materials and weapons along
+function carryFrom(key: string, label: string) {
+  const prev = readClearedSave(key);
+  if (!prev) return;
+  const got = applyCarryOver(S, prev);
+  tools = S.tools.map((t) => { const k = makeTool(t.design); if (k) k.uses = t.uses; return k; }).filter((t): t is Tool => !!t);
+  S.flags.carried = true;
+  setTimeout(() => ui.toast(`${label}の図鑑・素材${got.items}個・武器${got.tools}本を引き継いだ。`, true, 4500), 2500);
+}
 async function begin(cont: boolean) {
   startAudio();
   $('start').style.display = 'none';
@@ -1261,6 +1271,7 @@ async function begin(cont: boolean) {
   if (cont && sv) { S = sv; applySave(); sfx.ambience(true); await ui.fade(false, 1200); return; }
   S = fresh();
   try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+  carryFrom('element118.ch1.save', '第1章');
   bBagShow();
   if (params.has('skip')) {
     S.flags.start = true;

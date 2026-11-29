@@ -6,7 +6,11 @@
 import * as THREE from 'three';
 import { caveDust } from '../world/caveLife';
 import { registerChapter3Data, FORGE, RECORDS, ZN, EQUIPMENT } from './data';
+import { registerChapter2Data } from '../ch2/data';
+import { readClearedSave, applyCarryOver } from '../core/carryOver';
 import { WEAPONS } from '../gameplay/weaponTypes';
+// chapter 2's elements/materials/items (copper, tin, charcoal…) are part of chapter 3's world too
+registerChapter2Data();
 registerChapter3Data();
 import { setGround } from '../world/ground';
 import { cityGround, ceilAt, heightAt, waterAt, zoneAt, setWaterLevel, SPOTS, ZONES, WATER, type Zone } from './world/city';
@@ -1704,6 +1708,15 @@ function frame(now: number) {
 }
 const MAG_GHOST = 1.9;
 
+// a cleared chapter 2 on this device: bring its codex, materials and weapons along
+function carryFrom(key: string, label: string) {
+  const prev = readClearedSave(key);
+  if (!prev) return;
+  const got = applyCarryOver(S, prev);
+  tools = S.tools.map((t) => { const k = makeTool(t.design); if (k) k.uses = t.uses; return k; }).filter((t): t is Tool => !!t);
+  S.flags.carried = true;
+  setTimeout(() => ui.toast(`${label}の図鑑・素材${got.items}個・武器${got.tools}本を引き継いだ。`, true, 4500), 2500);
+}
 async function begin(cont: boolean) {
   startAudio();
   $('start').style.display = 'none';
@@ -1711,6 +1724,7 @@ async function begin(cont: boolean) {
   if (cont && sv) { S = sv; applySave(); sfx.ambience(true); await ui.fade(false, 1200); return; }
   S = fresh();
   try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+  carryFrom('element118.ch2.save', '第2章');
   $('bBagTop').classList.remove('hide'); $('bWeap').classList.remove('hide'); $('bLight').classList.remove('hide'); $('bLight').classList.toggle('on', !!S.light);
   if (params.has('skip')) {
     S.flags.start = true;
