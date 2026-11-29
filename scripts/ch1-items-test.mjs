@@ -84,7 +84,7 @@ await p.waitForTimeout(2500);
 const thumbs = await p.evaluate(() => document.querySelectorAll('#bagPanel .inv-cell .inv-thumb img').length);
 const cards = await p.evaluate(() => document.querySelectorAll('#bagPanel .inv-cell').length);
 check(thumbs === cards && cards >= 3, `every item has a thumbnail image (${thumbs}/${cards})`);
-check(await p.evaluate(() => document.querySelectorAll('canvas').length) <= 2, 'only one extra canvas in the page (no canvas per item)');
+check(await p.evaluate(() => document.querySelectorAll('#bagPanel canvas').length) === 1, 'one shared inventory canvas (no canvas per item)');
 check(await G((G) => G.viewerStats.rendering), 'the inventory shows a live Carbon preview');
 await p.tap('[data-category="compounds"]');
 await p.tap('#bagPanel [data-item="quartz"]');
@@ -124,12 +124,11 @@ await p.waitForTimeout(300);
 check(!(await G((G) => G.viewerStats.rendering)), 'closing the codex stops rendering');
 
 console.log('BOND / BREAK still work');
-await G((G) => { const S = G.S; S.flags.silica_met = true; S.k.bond = true; S.k.breakSkill = true; S.partner = 'follow'; G.silica.root.visible = true; G.silica.root.position.copy(G.player.pos).add({ x: 1.2, y: 0, z: 0 }); });
-await G((G) => G.onForm());
-await p.waitForTimeout(2600);
+await G((G) => { const S = G.S; S.flags.silica_met = true; S.k.bond = true; S.k.breakSkill = true; S.partner = 'follow'; G.silica.root.visible = true; G.silica.root.position.copy(G.player.pos).add({ x: 1.2, y: 0, z: 0 }); G.onForm(); });
+await p.waitForFunction(() => window.__ch1.S.form === 'sic' && !window.__ch1.fx.active);
 check((await G((G) => G.S.form)) === 'sic', 'BOND');
 await G((G) => G.onForm());
-await p.waitForTimeout(2300);
+await p.waitForFunction(() => window.__ch1.S.form === 'normal' && !window.__ch1.fx.active);
 check((await G((G) => G.S.form)) === 'normal', 'BREAK');
 
 console.log('saves');
@@ -137,12 +136,12 @@ await G((G) => G.persist());
 const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('element118.ch1.save')));
 check(Array.isArray(saved.seen) && saved.seen.includes('stick') && saved.seenEl.includes('Si'), 'new save records first finds');
 // an old save from before this change (no seen / seenEl)
-await p.evaluate(() => {
-  const s = JSON.parse(localStorage.getItem('element118.ch1.save'));
-  delete s.seen; delete s.seenEl;
-  s.inv = { stick: 1 }; s.k.el = { C: 2, Si: 1 };
-  localStorage.setItem('element118.ch1.save', JSON.stringify(s));
-});
+delete saved.seen;
+delete saved.seenEl;
+saved.inv = { stick: 1 };
+saved.k.el = { C: 2, Si: 1 };
+// Seed after navigation so the previous page's pagehide save cannot overwrite the fixture.
+await p.addInitScript((save) => localStorage.setItem('element118.ch1.save', JSON.stringify(save)), saved);
 await start(true);
 check((await G((G) => G.S.inv.stick)) === 1, 'old save loads');
 await G((G) => { G.player.teleport(13, 102.6); });
