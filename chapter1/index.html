@@ -94,6 +94,7 @@
       #start .t { font-size: 42px; letter-spacing: 10px; font-weight: 900; } #start .s { color: #8fa5c8; font-size: 13px; letter-spacing: 3px; }
       #start button { pointer-events: auto; background: transparent; color: #cfe8ff; border: 1px solid #5a88c8; border-radius: 30px; padding: 12px 34px; font-size: 18px; font-family: inherit; letter-spacing: 3px; }
       #start a { color: #6a7aa0; font-size: 12px; margin-top: 18px; }
+      #start #bNextChapter { color: #cfe8ff; font-size: 16px; margin: 0; padding: 9px 24px; border: 1px solid #5a88c8; border-radius: 24px; }
       .btn { position: fixed; z-index: 3; border-radius: 50%; display: none; align-items: center; justify-content: center; font-weight: bold; color: #fff; pointer-events: auto;
         border: 3px solid rgba(255, 255, 255, 0.7); background: rgba(40, 60, 90, 0.55); touch-action: none; font-size: 13px; text-align: center; line-height: 1.1; }
       .btn.down { filter: brightness(1.5); transform: scale(0.94); }
@@ -172,7 +173,7 @@
     <div class="panelWrap" id="codexWrap"><div class="panel" id="codexPanel"></div></div>
     <div class="panelWrap" id="gotWrap"><div id="gotPanel" class="got"></div></div>
     <div class="panelWrap" id="settingsWrap"><div class="panel" id="settingsPanel"></div></div>
-    <div id="start"><div class="t">ELEMENT 118</div><div class="s">第1章　根は、上から来る</div><button id="bNew">はじめる</button><button id="bCont" style="display:none">つづきから</button><a href="../">2D版へ</a></div>
+    <div id="start"><div class="t">ELEMENT 118</div><div class="s">第1章　根は、上から来る</div><button id="bNew">はじめる</button><button id="bCont" style="display:none">つづきから</button><a id="bNextChapter" href="../chapter2/" hidden>第2章へ進む</a><a href="../">2D版へ</a></div>
     <div id="end"></div>
     <div id="rotate"><div>📱↻</div><div>横にしてね</div></div>
     <div id="fail"><div>この端末では3D表示（WebGL）が使えないようです。<br /><a href="../" style="color:#cfe8ff">2D版へもどる</a></div></div>
