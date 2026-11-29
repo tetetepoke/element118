@@ -5,7 +5,8 @@
 // are; everything chapter-3 specific lives under src3d/ch3/. Saves only under element118.ch3.*.
 import * as THREE from 'three';
 import { caveDust } from '../world/caveLife';
-import { registerChapter3Data, FORGE, RECORDS, ZN } from './data';
+import { registerChapter3Data, FORGE, RECORDS, ZN, EQUIPMENT } from './data';
+import { WEAPONS } from '../gameplay/weaponTypes';
 registerChapter3Data();
 import { setGround } from '../world/ground';
 import { cityGround, ceilAt, heightAt, waterAt, zoneAt, setWaterLevel, SPOTS, ZONES, WATER, type Zone } from './world/city';
@@ -25,7 +26,7 @@ import { viewerStats } from '../ch1/itemViewer';
 import { sfx, startAudio } from '../ch1/audio';
 import { ITEMS, MATERIALS, ELEMENTS, type ElementSymbol } from '../ch1/game/materials';
 import { newKnowledge, noteScan, level, type KnowledgeState } from '../ch1/game/knowledge';
-import { makeTool, toolMesh, type Tool, type ToolDesign } from '../ch1/game/craft';
+import { makeTool, partsNeeded, toolMesh, type Tool, type ToolDesign } from '../ch1/game/craft';
 import { canBreak, canHarvest, HANDS, STAT_JA, type Power } from '../ch1/game/interact';
 import { ProceduralCupra, buildCuOverlay } from '../ch2/world/actors';
 import { ProceduralFerrum, buildFeOverlay } from './world/actors';
@@ -45,7 +46,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.35;
+renderer.toneMappingExposure = 1.6;
 $('view').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const FOG = { color: 0x0a0b10, near: 12, far: 95 };
@@ -165,6 +166,9 @@ scene.add(ghost);
 // light that Carbon carries with the steel lantern
 const lanternLight = new THREE.PointLight(0xffc880, 0, 12, 1.4);
 scene.add(lanternLight);
+// Carbon's hand light (ライト button): lights up the surroundings from the start of the chapter
+const handLight = new THREE.PointLight(0xfff0d8, 0, 18, 1.2);
+scene.add(handLight);
 
 // ── state (saved) ──
 type Who = 'silica' | 'cupra' | 'ferrum';
@@ -175,6 +179,7 @@ interface Save {
   flags: Record<string, boolean>;
   inv: Record<string, number>;
   tools: { design: ToolDesign; uses: number }[];
+  light?: boolean;
   equipped: number | null;
   k: KnowledgeState;
   form: Form;
@@ -267,7 +272,7 @@ function useTool() {
   if (equipped.uses <= 0) {
     const t = equipped;
     ui.toast(`${t.name}がこわれた。部品はもどってきた。`);
-    for (const id of Object.values(t.design)) if (id && !ITEMS[id].binding) addItem(id);
+    for (const id of Object.keys(partsNeeded(t.design))) if (!ITEMS[id]?.binding) addItem(id);
     tools.splice(tools.indexOf(t), 1);
     equip(null);
   } else equip(equipped);
@@ -1250,12 +1255,12 @@ function onScan() {
   persist();
 }
 function makeFromDesign(d: ToolDesign): Tool | null {
-  const need: Record<string, number> = {};
-  for (const id of Object.values(d)) if (id) need[id] = (need[id] ?? 0) + 1;
+  // only the part slots count (the design also carries the weapon kind)
+  const need = partsNeeded(d);
   if (Object.entries(need).some(([id, n]) => (S.inv[id] ?? 0) < n)) { ui.toast('部品が足りない。'); return null; }
   const t = makeTool(d);
-  if (!t) return null;
-  for (const id of Object.values(d)) if (id) S.inv[id]--;
+  if (!t) { ui.toast('この組み合わせでは作れない。'); return null; }
+  for (const [id, n] of Object.entries(need)) S.inv[id] -= n;
   tools.push(t);
   equip(t);
   sfx.chime(true);
@@ -1387,6 +1392,26 @@ bindAction($('bForm'), 'Form');
 let runToggle = false;
 bindButton($('bRun'), () => { runToggle = !runToggle; $('bRun').classList.toggle('on', runToggle); });
 $('bBagTop').onclick = () => openBag();
+$('bLight').onclick = () => { S.light = !S.light; $('bLight').classList.toggle('on', !!S.light); ui.toast(S.light ? 'ライトをつけた。' : 'ライトを消した。'); persist(); };
+$('bWeap').onclick = () => showWeapons();
+function showWeapons() {
+  if (cutscene || fx.active) return;
+  const list = tools.map((t, i) => `<div class="w ${equipped === t ? 'eq' : ''}"><div><b>${t.name}${equipped === t ? '　✔ 装備中' : ''}</b><small>切る ${t.stats.cut}／突く ${t.stats.pierce}／たたく ${t.stats.impact}　残り ${t.uses} 回${t.design.kind ? (t.name.includes(WEAPONS[t.design.kind].label) ? '' : '　' + WEAPONS[t.design.kind].label) : '　工具'}</small></div><button class="small" data-weq="${i}">${equipped === t ? 'はずす' : '装備する'}</button></div>`).join('');
+  const forged = (EQUIPMENT as string[]).filter((id) => (S.inv[id] ?? 0) > 0).map((id) => `<li>${ITEMS[id].nameJa} ×${S.inv[id]}</li>`).join('');
+  $('weapPanel').innerHTML = `<button class="small close" id="weapX">とじる</button><h2>武器・道具</h2>
+    <h3>持っている武器（${tools.length}）</h3><div class="wl">${list || '<span class="note">まだ武器を持っていない。下の作り方を見てね。</span>'}</div>
+    ${forged ? `<h3>鍛えた部品・装備</h3><ul>${forged}</ul><p class="note">鋼の刃・鋼のつるはし頭などは、武器の「攻撃部分」に使える。</p>` : ''}
+    <h3>武器の作り方</h3><ol>
+      <li>「持ち物・つくる」を開く</li>
+      <li>「種類」で作りたい武器を選ぶ（えらばなければ自由な工具）</li>
+      <li>素材を選んで「攻撃部分」「柄」「接合素材」に入れる<br /><span class="note">例：攻撃部分＝石や鋼の刃、柄＝木の枝、接合素材＝植物の繊維や銅線</span></li>
+      <li>「つくる」を押すと完成して、そのまま装備される</li>
+    </ol>
+    <p class="note">鋼の部品は旧製鉄所の鍛冶台で作れる（炉に火を入れたあと）。使うたびに残り回数が減り、0になると壊れる。</p>`;
+  $('weapX').onclick = () => ui.close('weapWrap');
+  document.querySelectorAll<HTMLElement>('#weapPanel [data-weq]').forEach((el) => (el.onclick = () => { const t = tools[Number(el.dataset.weq)]; equip(equipped === t ? null : t); showWeapons(); }));
+  ui.open('weapWrap');
+}
 $('bCodex').onclick = () => showCodex(S.k, S.notes);
 $('bSettings').onclick = () => openSettings();
 const PANELS = ['scanWrap', 'bagWrap', 'codexWrap', 'settingsWrap', 'choiceWrap'];
@@ -1474,7 +1499,7 @@ function applySave() {
     else { root.position.copy(player.pos).add(new THREE.Vector3(w === 'silica' ? 1.4 : w === 'cupra' ? -1.4 : 0, 0, 1.4)); root.position.y = world.colliders.topAt(root.position.x, root.position.z); }
   }
   safe.copy(player.pos);
-  $('bBagTop').classList.remove('hide');
+  $('bBagTop').classList.remove('hide'); $('bWeap').classList.remove('hide'); $('bLight').classList.remove('hide'); $('bLight').classList.toggle('on', !!S.light);
   updateMission();
 }
 
@@ -1624,7 +1649,10 @@ function frame(now: number) {
   crystalLight.position.copy(carbon.anchor(tmp));
   crystalLight.color.setHex(S.form === 'cu' ? 0xffa060 : S.form === 'fe' ? 0x9ab0ff : 0x5ab8ff);
   crystalLight.intensity = 3 + (S.form !== 'normal' ? 2 : 0);
-  lanternLight.intensity = has('steel_lantern') ? 14 : 0;
+  lanternLight.intensity = has('steel_lantern') ? 22 : 0;
+  lanternLight.distance = 18;
+  handLight.intensity = S.light ? 16 : 0;
+  handLight.position.copy(P()).add(new THREE.Vector3(0, 2.2, 0));
   lanternLight.position.copy(P()).add(new THREE.Vector3(0, 1.4, 0));
   if (hurtT > 0) hurtT -= dt;
   if (!fogLocked) {
@@ -1635,7 +1663,7 @@ function frame(now: number) {
     const bright = flag('lights') && (zid === 'plaza' || zid === 'entrance') ? 1.25 : 1;
     f.color.lerp(atmosFog.set(A.fog), k); f.near += (A.near - f.near) * k; f.far += (A.far * bright - f.far) * k;
     scene.background = f.color;
-    hemi.color.lerp(atmosSky.set(A.sky), k); hemi.groundColor.lerp(atmosGround.set(A.ground), k); hemi.intensity += (A.hemi * bright - hemi.intensity) * k;
+    hemi.color.lerp(atmosSky.set(A.sky), k); hemi.groundColor.lerp(atmosGround.set(A.ground), k); hemi.intensity += (A.hemi * bright * 1.3 - hemi.intensity) * k;
   }
   const gy = world.colliders.topAt(player.pos.x, player.pos.z, 0);
   blob.position.set(player.pos.x, Math.min(gy, player.pos.y) + 0.04, player.pos.z);
@@ -1683,7 +1711,7 @@ async function begin(cont: boolean) {
   if (cont && sv) { S = sv; applySave(); sfx.ambience(true); await ui.fade(false, 1200); return; }
   S = fresh();
   try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
-  $('bBagTop').classList.remove('hide');
+  $('bBagTop').classList.remove('hide'); $('bWeap').classList.remove('hide'); $('bLight').classList.remove('hide'); $('bLight').classList.toggle('on', !!S.light);
   if (params.has('skip')) {
     S.flags.start = true;
     player.teleport(SPOTS.start.x, SPOTS.start.y);
