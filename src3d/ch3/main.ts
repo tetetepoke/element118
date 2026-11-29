@@ -222,6 +222,7 @@ let tools: Tool[] = [];
 function loadSave(): Save | null {
   try { const raw = localStorage.getItem(SAVE_KEY); if (!raw) return null; const s = JSON.parse(raw) as Save; return s && s.v === 1 ? s : null; } catch { return null; }
 }
+let lastSavedAt = 0; // for the settings panel's save section
 function persist() {
   syncShieldVisual();
   try {
@@ -233,6 +234,7 @@ function persist() {
       else S.mag[o.id] = !!o.on;
     }
     localStorage.setItem(SAVE_KEY, JSON.stringify(S));
+    lastSavedAt = Date.now();
   } catch { /* storage blocked: the game still runs */ }
 }
 const flag = (f: string) => !!S.flags[f];
@@ -1437,16 +1439,30 @@ onDeviceChange((d) => { document.body.classList.remove('input-touch', 'input-key
 onGamepad((id, on) => { ui.toast(on ? `GAMEPAD CONNECTED<br><span style="font-size:11px">${id.slice(0, 40)}</span>` : 'GAMEPAD DISCONNECTED', on); renderPadHelp(); });
 const INPUT_KEY = 'element118.ch3.input';
 try { const raw = localStorage.getItem(INPUT_KEY); if (raw) applySettings(JSON.parse(raw)); } catch { /* defaults */ }
+function saveInfoText() {
+  if (!lastSavedAt) return 'まだセーブしていない';
+  const d = new Date(lastSavedAt);
+  return `最後のセーブ　${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
 function openSettings() {
   const s = inputSettings;
   const row = (k: 'mouse' | 'touch' | 'gamepad', t: string) => `<div class="setrow"><span>${t}</span><input type="range" min="0.3" max="2.5" step="0.1" value="${s[k]}" data-k="${k}"><b id="v_${k}">${s[k].toFixed(1)}</b></div>`;
   $('settingsPanel').innerHTML = `<button class="small close" id="setX">とじる</button><h2>設定</h2><div class="kind">カメラ感度</div>
     ${row('touch', 'タッチ（右スティック）')}${row('gamepad', 'ゲームパッド（右スティック）')}${row('mouse', 'マウス')}
     <div class="setrow"><span>上下反転（Invert Y）</span><input type="checkbox" id="setInv" ${s.invertY ? 'checked' : ''}></div>
+    <div class="kind">セーブ</div>
+    <div class="setrow"><span id="saveInfo">${saveInfoText()}</span><button class="small" id="bSaveNow">いまセーブする</button></div>
+    <div class="note">15秒ごとと、話が進んだときにも自動でセーブされます。次回はタイトルの「つづきから」で再開できます。</div>
     <div class="kind">開発者向け</div>
     <div class="setrow"><span>衝突判定表示</span><input type="checkbox" id="setCol" ${colDebug.visible ? 'checked' : ''}></div>
     <div class="note">緑＝プレイヤー　赤＝障害物　青＝地形　黄＝カメラ</div>`;
   $('setX').onclick = () => ui.close('settingsWrap');
+  $('bSaveNow').onclick = () => {
+    if (cutscene) { ui.toast('イベント中はセーブできない。終わってからもう一度。'); return; }
+    lastSavedAt = 0; persist();
+    if (lastSavedAt) { ui.toast('セーブしました。'); $('saveInfo').textContent = saveInfoText(); }
+    else ui.toast('セーブできませんでした（ブラウザの保存が使えない設定かもしれません）。');
+  };
   const save = () => { try { localStorage.setItem(INPUT_KEY, JSON.stringify(inputSettings)); } catch { /* ignore */ } };
   document.querySelectorAll<HTMLInputElement>('#settingsPanel input[type=range]').forEach((el) => (el.oninput = () => { const k = el.dataset.k as 'mouse'; applySettings({ [k]: Number(el.value) }); $(`v_${k}`).textContent = Number(el.value).toFixed(1); save(); }));
   ($('setInv') as HTMLInputElement).onchange = (e) => { applySettings({ invertY: (e.target as HTMLInputElement).checked }); save(); };
