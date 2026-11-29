@@ -2,7 +2,7 @@
   "name": "ELEMENT 118 第1章",
   "short_name": "E118 第1章",
   "start_url": "./chapter1/",
-  "scope": "./chapter1/",
+  "scope": "./",
   "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#000000",
