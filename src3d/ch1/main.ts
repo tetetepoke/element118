@@ -1144,10 +1144,12 @@ function openSettings() {
     <div class="kind">セーブ</div>
     <div class="setrow"><span id="saveInfo">${saveInfoText()}</span><button class="small" id="bSaveNow">いまセーブする</button></div>
     <div class="note">15秒ごとと、話が進んだときにも自動でセーブされます。次回はタイトルの「つづきから」で再開できます。</div>
+    ${flag('ending') && !cutscene ? '<div class="setrow"><a class="bigbtn" href="../chapter2/">第2章へ進む</a></div>' : ''}
     <div class="kind">開発者向け</div>
     <div class="setrow"><span>衝突判定表示</span><input type="checkbox" id="setCol" ${colDebug.visible ? 'checked' : ''}></div>
     <div class="note">緑＝プレイヤー　赤＝障害物　青＝地形　黄＝カメラ</div>`;
   $('setX').onclick = () => ui.close('settingsWrap');
+  $('settingsPanel').querySelector('a[href="../chapter2/"]')?.addEventListener('click', () => persist());
   $('bSaveNow').onclick = () => {
     if (cutscene) { ui.toast('イベント中はセーブできない。終わってからもう一度。'); return; }
     lastSavedAt = 0; persist();
@@ -1441,7 +1443,13 @@ async function begin(cont: boolean) {
   await awaken();
   safe.copy(player.pos);
 }
-if (loadSave()) $('bCont').style.display = 'block';
+const titleSave = loadSave();
+if (titleSave) $('bCont').style.display = 'block';
+$('bNextChapter').hidden = !titleSave?.flags?.ending;
+// A page restored from the browser history can have a newer save than when its title first loaded.
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) $('bNextChapter').hidden = !loadSave()?.flags?.ending;
+});
 $('bNew').onclick = () => void begin(false);
 $('bCont').onclick = () => void begin(true);
 requestAnimationFrame(frame);
