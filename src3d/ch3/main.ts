@@ -70,7 +70,7 @@ const world = buildWorld();
 scene.add(world.root);
 const dust = caveDust(isTouch);
 scene.add(dust.mesh);
-const cullList: { o: THREE.Object3D; c: THREE.Vector3; r: number }[] = [];
+const cullList: { o: THREE.Object3D; c: THREE.Vector3; r: number; thin?: boolean }[] = [];
 {
   const box = new THREE.Box3(), sph = new THREE.Sphere();
   world.root.updateMatrixWorld(true);
@@ -81,7 +81,8 @@ const cullList: { o: THREE.Object3D; c: THREE.Vector3; r: number }[] = [];
     if (box.isEmpty()) continue;
     box.getBoundingSphere(sph);
     if (sph.radius > 70) continue;
-    cullList.push({ o, c: sph.center.clone(), r: sph.radius });
+    const sz = box.getSize(new THREE.Vector3());
+    cullList.push({ o, c: sph.center.clone(), r: sph.radius, thin: (Math.max(sz.x, sz.z) < 0.6 && sz.y > 1.5) || Math.max(sz.x, sz.y, sz.z) < 0.8 });
   }
 }
 let cullT = 0;
@@ -90,9 +91,27 @@ function cullFar(dt: number) {
   if (cullT > 0) return;
   cullT = 0.2;
   const far = (scene.fog as THREE.Fog).far, cp = camera.position;
+  thinNear.length = 0;
   for (const k of cullList) {
     if (k.o.userData.keep) continue;
-    k.o.visible = !k.o.userData.gone && k.c.distanceTo(cp) - k.r < far;
+    // only undo our own culling: things hidden by the story (collected records, fixed leaks…) stay hidden
+    const ud = k.o.userData, want = !ud.gone && k.c.distanceTo(cp) - k.r < far;
+    if (!want && k.o.visible) { k.o.visible = false; ud.culled = true; }
+    else if (want && ud.culled) { k.o.visible = true; ud.culled = false; }
+    if (ud.nearHid || (k.o.visible && k.thin && Math.hypot(k.c.x - cp.x, k.c.z - cp.z) < 8)) thinNear.push(k);
+  }
+}
+// thin props (lamp posts, rails…) right next to the camera fill the screen as a black wedge: hide them
+// while they sit between the camera and Carbon
+const thinNear: typeof cullList = [];
+function hideThinNearCamera() {
+  const cp = camera.position, pp = P();
+  const toP = Math.hypot(pp.x - cp.x, pp.z - cp.z);
+  for (const k of thinNear) {
+    const d = Math.hypot(k.c.x - cp.x, k.c.z - cp.z);
+    const ud = k.o.userData, hide = d < (k.r < 0.5 ? 1.2 : 2.2) && d < toP;
+    if (hide && k.o.visible) { k.o.visible = false; ud.nearHid = true; }
+    else if (!hide && ud.nearHid) { k.o.visible = !ud.gone && !ud.culled; ud.nearHid = false; }
   }
 }
 // magnet-moved things move: never cull them by their first position
@@ -1645,9 +1664,13 @@ function frame(now: number) {
   if (debugOn) { const fps = fpsA.length / fpsA.reduce((a, b) => a + b, 0); $('debug').textContent = `${fps.toFixed(0)}fps (${player.pos.x.toFixed(1)}, ${player.pos.y.toFixed(1)}, ${player.pos.z.toFixed(1)}) ${lastZone?.id ?? ''}`; }
   if (!cutscene && !fx.active && flag('start') && T % 15 < dt) persist();
   cullFar(dt);
+  hideThinNearCamera();
   const carbonVisible = carbon.root.visible;
   if (hideCarbonNearCamera) carbon.root.visible = false;
-  try { renderer.render(scene, camera); } finally { carbon.root.visible = carbonVisible; }
+  // a partner standing right at the lens would fill the screen: skip drawing them for this frame
+  const hidP = cutscene ? [] : [silica, cupra, ferrum].filter((v) => v.root.visible && v.root.position.distanceTo(camera.position) < 1.4);
+  for (const v of hidP) v.root.visible = false;
+  try { renderer.render(scene, camera); } finally { carbon.root.visible = carbonVisible; for (const v of hidP) v.root.visible = true; }
   endFrame();
   requestAnimationFrame(frame);
 }
@@ -1680,7 +1703,7 @@ $('bCont').onclick = () => void begin(true);
 requestAnimationFrame(frame);
 
 (window as unknown as { __ch3: unknown }).__ch3 = {
-  get S() { return S; }, player, world, cam, silica, cupra, ferrum, carbon, fx, ui, boss, zones: ZONES, colDebug, spots: SPOTS,
+  get S() { return S; }, player, world, cam, silica, cupra, ferrum, carbon, fx, camera, scene, ui, boss, zones: ZONES, colDebug, spots: SPOTS,
   begin, onAction, onScan, onForm, makeFromDesign, equip, input, viewerStats, gotIsOpen, dismissGot, gotItem, openBag, forge, usePad, padOn, magnetTarget, dropHeld, bossChoice,
   get tools() { return tools; }, get choiceOpen() { return choiceOpen; }, closeAll, heightAt, ceilAt, zoneAt, waterAt, persist, readRecord,
   get cutscene() { return cutscene; }, level: (s: string) => level(S.k, s as ElementSymbol), MATERIALS, RECORDS,
