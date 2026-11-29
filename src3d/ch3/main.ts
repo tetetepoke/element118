@@ -5,13 +5,14 @@
 // are; everything chapter-3 specific lives under src3d/ch3/. Saves only under element118.ch3.*.
 import * as THREE from 'three';
 import { caveDust } from '../world/caveLife';
-import { registerChapter3Data, FORGE, RECORDS, ZN, EQUIPMENT } from './data';
+import { registerChapter3Data, FORGE, RECORDS, ZN } from './data';
+import { registerWildlifeMaterials } from '../gameplay/wildlifeData';
 import { registerChapter2Data } from '../ch2/data';
 import { readClearedSave, applyCarryOver } from '../core/carryOver';
-import { WEAPONS } from '../gameplay/weaponTypes';
 // chapter 2's elements/materials/items (copper, tin, charcoal…) are part of chapter 3's world too
 registerChapter2Data();
 registerChapter3Data();
+registerWildlifeMaterials();
 import { setGround } from '../world/ground';
 import { cityGround, ceilAt, heightAt, waterAt, zoneAt, setWaterLevel, SPOTS, ZONES, WATER, type Zone } from './world/city';
 setGround(cityGround);
@@ -25,12 +26,12 @@ import { PlayerController, TUNING as MOVE } from '../player/controller';
 import { ProceduralCarbon, ProceduralSilica } from '../player/visual';
 import { CollisionDebug } from '../world/collisionDebug';
 import { BondFx } from '../fx/bondFx';
-import { ui, wait, showScan, showBag, showCodex, setAutoAdvance, autoAdvance, showGot, dismissGot, gotIsOpen } from '../ch1/ui';
+import { ui, wait, showScan, showBag, handleInventoryInput, showCodex, setAutoAdvance, autoAdvance, showGot, dismissGot, gotIsOpen } from '../ch1/ui';
 import { viewerStats } from '../ch1/itemViewer';
 import { sfx, startAudio } from '../ch1/audio';
 import { ITEMS, MATERIALS, ELEMENTS, type ElementSymbol } from '../ch1/game/materials';
 import { newKnowledge, noteScan, level, type KnowledgeState } from '../ch1/game/knowledge';
-import { makeTool, partsNeeded, toolMesh, type Tool, type ToolDesign } from '../ch1/game/craft';
+import { craftFromInventory, restoreTool, toolWear, type SavedTool, partsNeeded, toolMesh, type Tool, type ToolDesign } from '../ch1/game/craft';
 import { canBreak, canHarvest, HANDS, STAT_JA, type Power } from '../ch1/game/interact';
 import { ProceduralCupra, buildCuOverlay } from '../ch2/world/actors';
 import { ProceduralFerrum, buildFeOverlay } from './world/actors';
@@ -182,7 +183,7 @@ interface Save {
   v: 1;
   flags: Record<string, boolean>;
   inv: Record<string, number>;
-  tools: { design: ToolDesign; uses: number }[];
+  tools: SavedTool[];
   light?: boolean;
   equipped: number | null;
   k: KnowledgeState;
@@ -222,9 +223,10 @@ function loadSave(): Save | null {
   try { const raw = localStorage.getItem(SAVE_KEY); if (!raw) return null; const s = JSON.parse(raw) as Save; return s && s.v === 1 ? s : null; } catch { return null; }
 }
 function persist() {
+  syncShieldVisual();
   try {
     S.pos = [player.pos.x, player.pos.y, player.pos.z];
-    S.tools = tools.map((t) => ({ design: t.design, uses: t.uses }));
+    S.tools = tools.map((t) => ({ design: t.design, uses: t.uses, capacity: t.stats.durability }));
     S.equipped = equipped ? tools.indexOf(equipped) : null;
     for (const o of world.magnet.objs) {
       if (o.kind === 'box' || o.kind === 'beam') { if (o !== world.magnet.held) S.mag[o.id] = [o.home.x, o.home.y, o.home.z]; }
@@ -249,6 +251,31 @@ async function understood(sym: ElementSymbol, text?: string) {
   await showGot({ subject: { kind: 'element', symbol: sym }, tag: 'UNDERSTOOD', title: sym, line2: String(e.z), line3: `${e.en}<br>${e.nameJa}`, note: text });
 }
 
+// The existing shield works when carried. Mirror possession on the rig without changing that rule.
+let shieldVisual: THREE.Mesh | undefined;
+function syncShieldVisual() {
+  if (!has('steel_shield')) {
+    if (shieldVisual) shieldVisual.visible = false;
+    return;
+  }
+  if (!shieldVisual) {
+    const outline = new THREE.Shape();
+    outline.moveTo(-0.21, 0.29);
+    outline.lineTo(0.21, 0.29);
+    outline.lineTo(0.19, -0.08);
+    outline.lineTo(0, -0.33);
+    outline.lineTo(-0.19, -0.08);
+    outline.closePath();
+    shieldVisual = new THREE.Mesh(new THREE.ExtrudeGeometry(outline, { depth: 0.035, bevelSize: 0.025, bevelThickness: 0.025, bevelSegments: 2 }),
+      new THREE.MeshStandardMaterial({ color: ITEMS.steel_shield.color, metalness: 0.68, roughness: 0.43 }));
+    shieldVisual.name = 'inventory-steel-shield';
+    shieldVisual.position.set(0.15, -0.14, 0.1);
+    shieldVisual.rotation.y = -0.28;
+    carbon.equipmentAnchor('shield').add(shieldVisual);
+  }
+  shieldVisual.visible = true;
+}
+
 // ── tools ──
 let equipped: Tool | null = null;
 let handMesh: THREE.Object3D | null = null;
@@ -270,9 +297,9 @@ function power(): Power {
   if (S.form === 'sic' && 9 > p.impact) p = { ...p, impact: 9, source: 'SiC FORM（HARD BREAK）' };
   return p;
 }
-function useTool() {
+function useTool(hardness: number) {
   if (!equipped || power().source.startsWith('SiC')) return;
-  equipped.uses--;
+  equipped.uses -= toolWear(equipped, hardness);
   if (equipped.uses <= 0) {
     const t = equipped;
     ui.toast(`${t.name}がこわれた。部品はもどってきた。`);
@@ -1059,7 +1086,7 @@ async function onAction() {
     await wait(260);
     sfx.crunch(); shake = 0.25;
     breakThing(t);
-    useTool();
+    useTool(MATERIALS[t.mat].hardness);
     if (t.id === 'crack_wall') ui.toast('壁の向こうに、空間がある……！', true);
     persist();
     return;
@@ -1259,13 +1286,8 @@ function onScan() {
   persist();
 }
 function makeFromDesign(d: ToolDesign): Tool | null {
-  // only the part slots count (the design also carries the weapon kind)
-  const need = partsNeeded(d);
-  if (Object.entries(need).some(([id, n]) => (S.inv[id] ?? 0) < n)) { ui.toast('部品が足りない。'); return null; }
-  const t = makeTool(d);
-  if (!t) { ui.toast('この組み合わせでは作れない。'); return null; }
-  for (const [id, n] of Object.entries(need)) S.inv[id] -= n;
-  tools.push(t);
+  const t = craftFromInventory(d, S.inv, tools);
+  if (!t) { ui.toast('部品が足りないか、組み合わせが合わない。'); return null; }
   equip(t);
   sfx.chime(true);
   ui.toast(`CREATE　${t.name}　（切る ${t.stats.cut} / 突く ${t.stats.pierce} / たたく ${t.stats.impact}）`, true, 4000);
@@ -1274,7 +1296,8 @@ function makeFromDesign(d: ToolDesign): Tool | null {
 }
 function openBag() {
   if (cutscene || fx.active) return;
-  showBag({ inv: S.inv, tool: equipped, canCreate: true, tools, onMake: makeFromDesign, onEquip: (i) => equip(i === null ? null : tools[i]) });
+  syncShieldVisual();
+  showBag({ knowledge: S.k.el, portrait: carbon.root, inv: S.inv, tool: equipped, canCreate: true, tools, onMake: makeFromDesign, onEquip: (i) => { equip(i === null ? null : tools[i]); persist(); } });
 }
 const shards: { m: THREE.Object3D; t: number }[] = [];
 function breakThing(t: Thing, instant = false) {
@@ -1397,25 +1420,7 @@ let runToggle = false;
 bindButton($('bRun'), () => { runToggle = !runToggle; $('bRun').classList.toggle('on', runToggle); });
 $('bBagTop').onclick = () => openBag();
 $('bLight').onclick = () => { S.light = !S.light; $('bLight').classList.toggle('on', !!S.light); ui.toast(S.light ? 'ライトをつけた。' : 'ライトを消した。'); persist(); };
-$('bWeap').onclick = () => showWeapons();
-function showWeapons() {
-  if (cutscene || fx.active) return;
-  const list = tools.map((t, i) => `<div class="w ${equipped === t ? 'eq' : ''}"><div><b>${t.name}${equipped === t ? '　✔ 装備中' : ''}</b><small>切る ${t.stats.cut}／突く ${t.stats.pierce}／たたく ${t.stats.impact}　残り ${t.uses} 回${t.design.kind ? (t.name.includes(WEAPONS[t.design.kind].label) ? '' : '　' + WEAPONS[t.design.kind].label) : '　工具'}</small></div><button class="small" data-weq="${i}">${equipped === t ? 'はずす' : '装備する'}</button></div>`).join('');
-  const forged = (EQUIPMENT as string[]).filter((id) => (S.inv[id] ?? 0) > 0).map((id) => `<li>${ITEMS[id].nameJa} ×${S.inv[id]}</li>`).join('');
-  $('weapPanel').innerHTML = `<button class="small close" id="weapX">とじる</button><h2>武器・道具</h2>
-    <h3>持っている武器（${tools.length}）</h3><div class="wl">${list || '<span class="note">まだ武器を持っていない。下の作り方を見てね。</span>'}</div>
-    ${forged ? `<h3>鍛えた部品・装備</h3><ul>${forged}</ul><p class="note">鋼の刃・鋼のつるはし頭などは、武器の「攻撃部分」に使える。</p>` : ''}
-    <h3>武器の作り方</h3><ol>
-      <li>「持ち物・つくる」を開く</li>
-      <li>「種類」で作りたい武器を選ぶ（えらばなければ自由な工具）</li>
-      <li>素材を選んで「攻撃部分」「柄」「接合素材」に入れる<br /><span class="note">例：攻撃部分＝石や鋼の刃、柄＝木の枝、接合素材＝植物の繊維や銅線</span></li>
-      <li>「つくる」を押すと完成して、そのまま装備される</li>
-    </ol>
-    <p class="note">鋼の部品は旧製鉄所の鍛冶台で作れる（炉に火を入れたあと）。使うたびに残り回数が減り、0になると壊れる。</p>`;
-  $('weapX').onclick = () => ui.close('weapWrap');
-  document.querySelectorAll<HTMLElement>('#weapPanel [data-weq]').forEach((el) => (el.onclick = () => { const t = tools[Number(el.dataset.weq)]; equip(equipped === t ? null : t); showWeapons(); }));
-  ui.open('weapWrap');
-}
+$('bWeap').onclick = () => openBag();
 $('bCodex').onclick = () => showCodex(S.k, S.notes);
 $('bSettings').onclick = () => openSettings();
 const PANELS = ['scanWrap', 'bagWrap', 'codexWrap', 'settingsWrap', 'choiceWrap'];
@@ -1460,8 +1465,10 @@ window.addEventListener('resize', () => { renderer.setSize(window.innerWidth, wi
 
 // ── restore a save: the city looks the way the player left it ──
 function applySave() {
-  tools = S.tools.map((t) => { const k = makeTool(t.design)!; k.uses = t.uses; return k; });
-  equip(S.equipped !== null && tools[S.equipped] ? tools[S.equipped] : null);
+  syncShieldVisual();
+  const restored = S.tools.map(restoreTool);
+  tools = restored.filter((tool) => tool !== null);
+  equip(S.equipped === null ? null : restored[S.equipped] ?? null);
   for (const id of S.broken) { const t = world.things.find((k) => k.id === id); if (t) breakThing(t, true); }
   for (const id of S.records) { const t = world.things.find((k) => k.id === id); if (t?.obj) t.obj.visible = false; }
   if (S.form !== 'normal') {
@@ -1521,6 +1528,7 @@ function frame(now: number) {
   last = now; T += dt;
   fpsA.push(dt); if (fpsA.length > 30) fpsA.shift();
   pollInput(dt);
+  if (handleInventoryInput(input, dt)) endFrame();
   if (runToggle) input.run = true;
   if (gotIsOpen() && (input.action || input.jump)) { dismissGot(); input.action = input.jump = false; }
   if (input.action || (input.jump && ui.sayOpen)) { if (ui.sayOpen) { ui.advance(); input.jump = false; } else void onAction(); }
@@ -1713,7 +1721,7 @@ function carryFrom(key: string, label: string) {
   const prev = readClearedSave(key);
   if (!prev) return;
   const got = applyCarryOver(S, prev);
-  tools = S.tools.map((t) => { const k = makeTool(t.design); if (k) k.uses = t.uses; return k; }).filter((t): t is Tool => !!t);
+  tools = S.tools.map(restoreTool).filter((t): t is Tool => !!t);
   S.flags.carried = true;
   setTimeout(() => ui.toast(`${label}の図鑑・素材${got.items}個・武器${got.tools}本を引き継いだ。`, true, 4500), 2500);
 }

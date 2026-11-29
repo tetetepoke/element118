@@ -8,6 +8,8 @@ import { INPUT_CONFIG as CFG, defaultPlayerSettings, type ActionName, type PadCo
 export type InputDevice = 'touch' | 'keyboard' | 'gamepad';
 
 export interface InputState {
+  menuX?: number;
+  menuY?: number;
   moveX: number; // -1..1 (right +), camera relative
   moveY: number; // -1..1 (forward = into the screen +)
   lookX: number; // camera yaw change this frame (radians)
@@ -31,7 +33,7 @@ export interface InputState {
 }
 
 export const input: InputState = {
-  moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false,
+  menuX: 0, menuY: 0, moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false,
   jump: false, action: false, bond: false, breakForm: false, form: false, scan: false, menu: false, codex: false,
   toolPrev: false, toolNext: false, actionL: false, actionR: false, stickL: false, stickR: false,
 };
@@ -239,6 +241,7 @@ export function pollInput(dt = 1 / 60) {
     input.lookY += curve(cy) * CFG.sensitivity.touch * CFG.pitchScale * settings.touch * dt * inv;
   }
   // gamepad
+  input.menuX = input.menuY = 0;
   const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
   let gp = padIndex !== null ? pads[padIndex] ?? null : null;
   if (!gp) gp = pads.find((p) => p && p.connected) ?? null;
@@ -247,7 +250,10 @@ export function pollInput(dt = 1 / 60) {
     const A = CFG.standardAxes;
     const [gx, gy] = dead(gp.axes[A.lx] ?? 0, gp.axes[A.ly] ?? 0, CFG.deadZone.move);
     const [rx, ry] = dead(gp.axes[A.rx] ?? 0, gp.axes[A.ry] ?? 0, CFG.deadZone.camera);
-    let active = !!(gx || gy || rx || ry);
+    const pressed = (control: PadControl) => Number(!!gp.buttons[CFG.standardButtons[control]]?.pressed);
+    input.menuX = pressed('Right') - pressed('Left');
+    input.menuY = pressed('Up') - pressed('Down');
+    let active = !!(gx || gy || rx || ry || input.menuX || input.menuY);
     if (gx || gy) { x = gx; y = -gy; run = run || Math.hypot(gx, gy) > CFG.runThreshold; }
     if (rx || ry) {
       const curve = (v: number) => Math.sign(v) * Math.abs(v) ** 1.5;

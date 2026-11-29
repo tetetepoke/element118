@@ -2,13 +2,13 @@
 // cleared chapter N-1 on this device, the previous chapter's codex knowledge, materials and
 // crafted tools come along. The previous save is only read, never written or removed.
 import { ITEMS } from '../ch1/game/materials';
-import { makeTool, partsNeeded, type ToolDesign } from '../ch1/game/craft';
+import { makeTool, partsNeeded, type SavedTool } from '../ch1/game/craft';
 import type { KnowledgeState } from '../ch1/game/knowledge';
 
 interface Carryable {
   flags: Record<string, boolean>;
   inv: Record<string, number>;
-  tools: { design: ToolDesign; uses: number }[];
+  tools: SavedTool[];
   k: KnowledgeState;
   seen?: string[];
   seenEl?: string[];
@@ -47,7 +47,7 @@ export function applyCarryOver(S: Carryable, prev: Carryable): { items: number; 
   // crafted tools whose parts exist here
   for (const t of prev.tools ?? []) {
     if (!t?.design || Object.keys(partsNeeded(t.design)).some((id) => !ITEMS[id]) || !makeTool(t.design)) continue;
-    S.tools.push({ design: { ...t.design }, uses: t.uses });
+    S.tools.push({ ...t, design: { ...t.design } });
     tools++;
   }
   if (S.seen && prev.seen) S.seen = [...new Set([...S.seen, ...prev.seen])];

@@ -5,6 +5,12 @@ import { toolStats, toolName, toolMesh, partsNeeded, type ToolDesign, type Tool 
 import { WEAPONS, PART_SLOTS, eligiblePart, type WeaponKind, type PartSlot } from '../gameplay/weaponTypes';
 import { mount, unmount, thumbnail, displayKind, mountPreview, zoomPreview, type Subject } from './itemViewer';
 
+import { closeInventory, renderInventory, type InventoryData } from '../gameplay/inventory';
+import '../gameplay/inventory.css';
+import '../gameplay/gameplay.css';
+
+export { handleInventoryInput } from '../gameplay/inventory';
+
 const $ = (id: string) => document.getElementById(id)!;
 
 export const ui = {
@@ -91,6 +97,7 @@ export const ui = {
   },
   close(id: string) {
     $(id).style.display = 'none';
+    if (id === 'bagWrap') closeInventory();
     if (id === 'bagWrap' || id === 'codexWrap' || id === 'gotWrap') unmount(); // stop 3D rendering when hidden
   },
   open(id: string) {
@@ -179,22 +186,37 @@ export function dismissGot() { if (gotOpen && gotClose) { const c = gotClose; go
 export const gotIsOpen = () => gotOpen;
 
 // ── bag + free crafting ──
-export interface BagCallbacks {
-  inv: Record<string, number>;
-  tool: Tool | null;
+export interface BagCallbacks extends InventoryData {
   canCreate: boolean;
   onMake(d: ToolDesign): Tool | null;
-  onEquip(i: number | null): void;
-  tools: Tool[];
 }
 const emptyDesign = (kind?: WeaponKind): ToolDesign => ({ handle: null, head: null, binding: null, kind });
 const slotName: Record<PartSlot, string> = { head: '攻撃部分', handle: '柄', binding: '接合素材' };
 let design = emptyDesign();
 let slotSel: PartSlot = 'head';
 let bagSel: string | null = null;
+function durabilityLabel(stats: Tool['stats']) {
+  return `消耗しやすい箇所　${slotName[stats.limitingPart]}`;
+}
+
 export function showBag(cb: BagCallbacks) {
+  const panel = $('bagPanel');
+  const close = () => ui.close('bagWrap');
+  const zoom = () => {
+    $('previewOut').onclick = () => zoomPreview(-1);
+    $('previewIn').onclick = () => zoomPreview(1);
+  };
+  const overview = () => renderInventory(panel, cb, { close, create: cb.canCreate ? render : undefined });
   const render = () => {
+    closeInventory();
     unmount();
+    panel.classList.remove('inventory-panel');
+    panel.onkeydown = (event) => { if (event.key === 'Escape') close(); };
+    renderCraft();
+    $('bagX').onclick = close;
+    $('bagPouch').onclick = overview;
+  };
+  const renderCraft = () => {
     const ids = Object.keys(cb.inv).filter((id) => cb.inv[id] > 0 && ITEMS[id]);
     if (bagSel && !ids.includes(bagSel)) bagSel = null;
     const needed = partsNeeded(design);
@@ -206,23 +228,20 @@ export function showBag(cb: BagCallbacks) {
     const slots = PART_SLOTS.map((slot) => `<button type="button" class="slot ${slotSel === slot ? 'sel' : ''}" data-slot="${slot}"><span class="k">${slotName[slot]}</span><span class="v">${design[slot] ? ITEMS[design[slot]!].nameJa : '選ぶ'}</span></button>`).join('');
     const selected = bagSel ? ITEMS[bagSel] : null;
     const canPreview = cb.canCreate && (!!design.kind || PART_SLOTS.some((slot) => design[slot] !== null));
-    $('bagPanel').innerHTML = `<button class="small close" id="bagX">とじる</button><h2>${cb.canCreate ? '持ち物・CREATE' : '持ち物'}</h2>
+    $('bagPanel').innerHTML = `<button class="small close" id="bagX">とじる</button><h2>${cb.canCreate ? '持ち物・CREATE' : '持ち物'}</h2><nav class="bag-tabs"><button type="button" id="bagPouch">インベントリに戻る</button></nav>
       ${cb.canCreate ? `<label class="craft-type">種類 <select id="craftKind"><option value="">工具（自由に組み合わせる）</option>${Object.entries(WEAPONS).map(([kind, def]) => `<option value="${kind}" ${design.kind === kind ? 'selected' : ''}>${def.label}</option>`).join('')}</select></label>` : ''}
       <div class="craft-layout"><section class="craft-supplies"><h3>所持素材</h3><div class="grid">${items}</div></section>
       <section class="craft-preview"><h3>${canPreview ? '製作プレビュー' : selected?.nameJa ?? '3Dプレビュー'}</h3><div id="bagView" class="pv"></div><div class="craft-zoom"><button class="small" id="previewOut" aria-label="縮小">−</button><button class="small" id="previewIn" aria-label="拡大">＋</button></div>
       ${cb.canCreate ? `<div class="slots">${slots}</div><button class="small" id="bToSlot" ${bagSel && compatible(slotSel, bagSel) ? '' : 'disabled'}>選んだ素材を${slotName[slotSel]}に入れる</button>` : ''}</section>
       <section class="craft-stats"><h3>性能と必要素材</h3>
-      ${st ? `<strong>${toolName(design, st)}</strong><dl><dt>攻撃力</dt><dd>${st.attack}</dd><dt>攻撃速度</dt><dd>${st.attackSpeed}</dd><dt>耐久</dt><dd>${st.durability}回</dd><dt>重量</dt><dd>${st.weight} kg</dd><dt>リーチ</dt><dd>${st.reach} m</dd><dt>破壊能力</dt><dd>切 ${st.cut}／突 ${st.pierce}／打 ${st.impact}</dd></dl>${st.effect ? `<p>${st.effect}</p>` : ''}` : '<p class="note">部品を組み合わせると性能が出ます。</p>'}
+      ${st ? `<strong>${toolName(design, st)}</strong><dl><dt>攻撃力</dt><dd>${st.attack}</dd><dt>攻撃速度</dt><dd>${st.attackSpeed}</dd><dt>耐久</dt><dd>${st.durability}</dd><dt>重量</dt><dd>${st.weight} kg</dd><dt>リーチ</dt><dd>${st.reach} m</dd><dt>破壊能力</dt><dd>切 ${st.cut}／突 ${st.pierce}／打 ${st.impact}</dd></dl><p>${durabilityLabel(st)}</p>${st.effect ? `<p>${st.effect}</p>` : ''}` : '<p class="note">部品を組み合わせると性能が出ます。</p>'}
       <ul>${Object.entries(needed).map(([id, n]) => `<li class="${(cb.inv[id] ?? 0) < n ? 'shortage' : ''}">${ITEMS[id].nameJa} ${n} / ${cb.inv[id] ?? 0}</li>`).join('')}</ul>
-      ${cb.canCreate ? `<button class="bigbtn" id="bMake" ${st && sufficient ? '' : 'disabled'}>つくる</button> <button class="small" id="bClear">枠を空にする</button>` : ''}</section></div>
-      <div class="note">装備 ${cb.tools.map((t, i) => `<button class="item" data-eq="${i}">${t.name}${cb.tool === t ? ' ✔' : ''}（${t.uses}回）</button>`).join(' ')} <button class="item" data-eq="-1">素手</button></div>`;
+      ${cb.canCreate ? `<button class="bigbtn" id="bMake" ${st && sufficient ? '' : 'disabled'}>つくる</button> <button class="small" id="bClear">枠を空にする</button>` : ''}</section></div>`;
     const panel = $('bagPanel');
     const preview = $('bagView');
-    $('bagX').onclick = () => ui.close('bagWrap');
     if (canPreview) mountPreview(preview, toolMesh(design));
     else if (selected) void mount(preview, { kind: 'item', id: selected.id }, true);
-    $('previewOut').onclick = () => zoomPreview(-1);
-    $('previewIn').onclick = () => zoomPreview(1);
+    zoom();
     const chooseKind = document.getElementById('craftKind') as HTMLSelectElement | null;
     if (chooseKind) chooseKind.onchange = () => {
       design = emptyDesign(chooseKind.value ? chooseKind.value as WeaponKind : undefined);
@@ -258,14 +277,14 @@ export function showBag(cb: BagCallbacks) {
     });
     const to = document.getElementById('bToSlot');
     if (to) to.onclick = () => { if (bagSel) assign(slotSel, bagSel); };
-    panel.querySelectorAll<HTMLElement>('[data-eq]').forEach((el) => (el.onclick = () => { const i = Number(el.dataset.eq); cb.onEquip(i < 0 ? null : i); cb.tool = i < 0 ? null : cb.tools[i]; render(); }));
     const mk = document.getElementById('bMake');
     if (mk) mk.onclick = () => { const made = cb.onMake({ ...design }); if (!made) return; cb.tool = made; design = emptyDesign(design.kind); slotSel = 'head'; render(); };
     const cl = document.getElementById('bClear');
     if (cl) cl.onclick = () => { design = emptyDesign(design.kind); slotSel = 'head'; render(); };
   };
-  render();
   ui.open('bagWrap');
+  overview();
+  $('bagX').focus({ preventScroll: true });
 }
 
 // ── codex ──
