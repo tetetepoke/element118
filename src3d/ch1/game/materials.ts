@@ -188,6 +188,7 @@ export const MATERIALS: Record<string, MaterialDef> = {
 
 /** an item you can carry. Its "shape" numbers are what free crafting reads. */
 export interface ItemDef {
+  inventoryCategory?: 'shields' | 'armor' | 'materials' | 'compounds' | 'elements' | 'key';
   id: string;
   nameJa: string;
   mat: string;
@@ -207,7 +208,7 @@ export const ITEMS: Record<string, ItemDef> = {
   heavy_stone: { id: 'heavy_stone', nameJa: '重い石', mat: 'stone', length: 0.26, mass: 2.0, edge: 0, point: 0, blunt: 1, color: 0x6e6862, visual: { proc: 'heavy' } },
   blade: { id: 'blade', nameJa: '金属の刃', mat: 'scrap_metal', length: 0.32, mass: 0.5, edge: 0.9, point: 0.3, blunt: 0, color: 0xa8acb2, visual: { proc: 'blade' } },
   fiber: { id: 'fiber', nameJa: '菌糸のひも', mat: 'fiber', length: 0.5, mass: 0.05, edge: 0, point: 0, blunt: 0, binding: true, color: 0xd8c8e8, visual: { proc: 'fiber' } },
-  quartz: { id: 'quartz', nameJa: '石英のかけら', mat: 'quartz', length: 0.22, mass: 0.35, edge: 1, point: 0.9, blunt: 0, color: 0xe8f0ff, visual: { proc: 'quartz', important: true } },
+  quartz: { id: 'quartz', inventoryCategory: 'compounds', nameJa: '石英のかけら', mat: 'quartz', length: 0.22, mass: 0.35, edge: 1, point: 0.9, blunt: 0, color: 0xe8f0ff, visual: { proc: 'quartz', important: true } },
   ore: { id: 'ore', nameJa: '鉄鉱石', mat: 'hematite', length: 0.3, mass: 3.2, edge: 0, point: 0, blunt: 1, color: 0x8a3a2a, visual: { proc: 'ore', important: true } },
   fungus_stem: { id: 'fungus_stem', nameJa: '菌の茎', mat: 'fungus', length: 1.1, mass: 0.4, edge: 0, point: 0, blunt: 0.2, color: 0xb8a8d8, visual: { proc: 'stem' } },
 };

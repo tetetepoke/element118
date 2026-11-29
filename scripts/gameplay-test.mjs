@@ -41,6 +41,7 @@ try {
       Object.assign(g.S.inv, { cave_fang: 1, stick: 1, fiber: 1, heavy_stone: 1 });
       g.openBag();
     });
+    await page.locator('#bagCraft').tap();
     await page.locator('#craftKind').selectOption('spear');
     assert.ok(await page.locator('#bMake').isDisabled());
     assert.ok((await page.locator('[data-id=heavy_stone]').getAttribute('class')).includes('incompatible'));
@@ -112,11 +113,12 @@ try {
       g.makeFromDesign({ kind: 'spear', head: 'sharp_stone', handle: 'stick', binding: 'fiber' });
       g.openBag();
     });
-    await page.locator('#bagPouch').tap();
+    await page.locator('#inventoryPortrait canvas').waitFor();
     assert.equal(await page.locator('[data-weapon]').count(), 2);
-    assert.match(await page.locator('[data-weapon="1"]').textContent(), /とがった石/);
+    assert.match(await page.locator('.inv-details').textContent(), /とがった石/);
+    await page.locator('[data-weapon="1"] img').waitFor();
     await page.locator('[data-weapon="0"]').tap();
-    assert.match(await page.locator('[data-weapon="0"]').textContent(), /結晶の牙/);
+    assert.match(await page.locator('.inv-details').textContent(), /結晶の牙/);
     assert.equal(await page.locator('meter').getAttribute('value'), String(remaining));
     await page.locator('#equipWeapon').tap();
     assert.match(await page.locator('[data-weapon="0"]').textContent(), /装備中/);

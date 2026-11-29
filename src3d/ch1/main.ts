@@ -24,7 +24,7 @@ import { ProceduralCarbon, ProceduralSilica } from '../player/visual';
 import { CollisionDebug } from '../world/collisionDebug';
 import { TUNING as MOVE } from '../player/controller';
 import { BondFx } from '../fx/bondFx';
-import { ui, wait, showScan, showBag, showCodex, setAutoAdvance, autoAdvance, showGot, dismissGot, gotIsOpen } from './ui';
+import { ui, wait, showScan, showBag, handleInventoryInput, showCodex, setAutoAdvance, autoAdvance, showGot, dismissGot, gotIsOpen } from './ui';
 import { viewerStats } from './itemViewer';
 import { sfx, startAudio } from './audio';
 import { ITEMS, MATERIALS, ELEMENTS, type ElementSymbol } from './game/materials';
@@ -951,7 +951,7 @@ function makeFromDesign(d: ToolDesign) {
 }
 function openBag() {
   if (cutscene || fx.active) return;
-  showBag({ inv: S.inv, tool: equipped, canCreate: S.k.create, tools, onMake: makeFromDesign, onEquip: (i) => { equip(i === null ? null : tools[i]); persist(); } });
+  showBag({ knowledge: S.k.el, portrait: carbon.root, inv: S.inv, tool: equipped, canCreate: S.k.create, tools, onMake: makeFromDesign, onEquip: (i) => { equip(i === null ? null : tools[i]); persist(); } });
 }
 
 // ── obstacle results (environment changes) ──
@@ -1206,6 +1206,7 @@ function frame(now: number) {
   T += dt;
   fpsA.push(dt); if (fpsA.length > 30) fpsA.shift();
   pollInput(dt);
+  if (handleInventoryInput(input, dt)) endFrame();
   if (caveMap.open) {
     if (input.menu || input.codex) caveMap.close();
     endFrame();

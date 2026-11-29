@@ -26,7 +26,7 @@ import { PlayerController, TUNING as MOVE } from '../player/controller';
 import { ProceduralCarbon, ProceduralSilica } from '../player/visual';
 import { CollisionDebug } from '../world/collisionDebug';
 import { BondFx } from '../fx/bondFx';
-import { ui, wait, showScan, showBag, showCodex, setAutoAdvance, autoAdvance, showGot, dismissGot, gotIsOpen } from '../ch1/ui';
+import { ui, wait, showScan, showBag, handleInventoryInput, showCodex, setAutoAdvance, autoAdvance, showGot, dismissGot, gotIsOpen } from '../ch1/ui';
 import { viewerStats } from '../ch1/itemViewer';
 import { sfx, startAudio } from '../ch1/audio';
 import { ITEMS, MATERIALS, ELEMENTS, type ElementSymbol } from '../ch1/game/materials';
@@ -936,7 +936,7 @@ function makeFromDesign(d: ToolDesign) {
 }
 function openBag() {
   if (caveMap.open || cutscene || fx.active) return;
-  showBag({ inv: S.inv, tool: equipped, canCreate: true, tools, onMake: makeFromDesign, onEquip: (i) => { equip(i === null ? null : tools[i]); persist(); } });
+  showBag({ knowledge: S.k.el, portrait: carbon.root, inv: S.inv, tool: equipped, canCreate: true, tools, onMake: makeFromDesign, onEquip: (i) => { equip(i === null ? null : tools[i]); persist(); } });
 }
 const shards: { m: THREE.Object3D; t: number }[] = [];
 function breakThing(t: Thing, instant = false) {
@@ -1120,6 +1120,7 @@ function frame(now: number) {
   last = now; T += dt;
   fpsA.push(dt); if (fpsA.length > 30) fpsA.shift();
   pollInput(dt);
+  if (handleInventoryInput(input, dt)) endFrame();
   if (caveMap.open) {
     if (input.menu || input.codex) caveMap.close();
     endFrame();
@@ -1262,7 +1263,7 @@ function carryFrom(key: string, label: string) {
   const prev = readClearedSave(key);
   if (!prev) return;
   const got = applyCarryOver(S, prev);
-  tools = S.tools.map((t) => { const k = makeTool(t.design); if (k) k.uses = t.uses; return k; }).filter((t): t is Tool => !!t);
+  tools = S.tools.map(restoreTool).filter((t): t is Tool => !!t);
   S.flags.carried = true;
   setTimeout(() => ui.toast(`${label}の図鑑・素材${got.items}個・武器${got.tools}本を引き継いだ。`, true, 4500), 2500);
 }

@@ -690,6 +690,19 @@ export class ProceduralCarbon implements CharacterVisual {
     }
     return this.hand;
   }
+  private outfitAnchors = new Map<'shield' | 'armor' | 'accessory', THREE.Group>();
+  /** Cosmetic equipment is parented to the rig and also appears in the inventory portrait. */
+  equipmentAnchor(slot: 'shield' | 'armor' | 'accessory') {
+    let anchor = this.outfitAnchors.get(slot);
+    if (!anchor) {
+      anchor = new THREE.Group();
+      anchor.name = 'equipment-' + slot;
+      const parent = slot === 'shield' ? this.body.armL.lower : slot === 'armor' ? this.body.torso : this.body.hips;
+      parent.add(anchor);
+      this.outfitAnchors.set(slot, anchor);
+    }
+    return anchor;
+  }
   /** the chest crystal flares for a moment (it reacts to the blue roots) */
   flashCrystal(sec = 1.2) { this.flashT = sec; }
   update(dt: number) {

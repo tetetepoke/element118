@@ -79,17 +79,19 @@ check(!(await p.isVisible('#gotWrap')), 'the same element does not show the card
 
 console.log('inventory: thumbnails + preview');
 await G((G) => { G.S.inv.sharp_stone = 1; G.openBag(); });
+await p.tap('[data-category="materials"]');
 await p.waitForTimeout(2500);
-const thumbs = await p.evaluate(() => document.querySelectorAll('#bagPanel .card .th img').length);
-const cards = await p.evaluate(() => document.querySelectorAll('#bagPanel .card').length);
-check(thumbs === cards && cards >= 4, `every item has a thumbnail image (${thumbs}/${cards})`);
+const thumbs = await p.evaluate(() => document.querySelectorAll('#bagPanel .inv-cell .inv-thumb img').length);
+const cards = await p.evaluate(() => document.querySelectorAll('#bagPanel .inv-cell').length);
+check(thumbs === cards && cards >= 3, `every item has a thumbnail image (${thumbs}/${cards})`);
 check(await p.evaluate(() => document.querySelectorAll('canvas').length) <= 2, 'only one extra canvas in the page (no canvas per item)');
-check(!(await G((G) => G.viewerStats.rendering)), 'the viewer is idle while only thumbnails are shown');
-await p.tap('#bagPanel .card[data-id="quartz"]');
+check(await G((G) => G.viewerStats.rendering), 'the inventory shows a live Carbon preview');
+await p.tap('[data-category="compounds"]');
+await p.tap('#bagPanel [data-item="quartz"]');
 await p.waitForTimeout(1500);
-check(await G((G) => G.viewerStats.rendering) && (await drawn()) > 200, 'tapping quartz → large 3D preview');
+check(await G((G) => G.viewerStats.rendering) && (await drawn()) > 200, 'the character preview remains visible while inspecting quartz');
 const s0 = await G((G) => G.viewerStats.spin);
-const box = await p.evaluate(() => { const r = document.getElementById('bagView').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+const box = await p.evaluate(() => { const r = document.getElementById('inventoryPortrait').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
 await p.evaluate(([x, y]) => {
   const c = window.__ch1.viewerStats.canvas;
   const ev = (type, cx) => c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', clientX: cx, clientY: y, bubbles: true, cancelable: true }));

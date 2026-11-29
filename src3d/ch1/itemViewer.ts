@@ -28,6 +28,7 @@ const models = new Map<string, Promise<THREE.Object3D | null>>();
 const thumbs = new Map<string, Promise<string | null>>();
 let current: THREE.Object3D | null = null;
 let disposablePreview = false;
+let portraitPreview = false;
 let running = false;
 let frames = 0;
 let raf = 0;
@@ -72,7 +73,7 @@ function ensureRenderer() {
   c.addEventListener('pointermove', (e) => {
     if (!dragging) return;
     const dx = e.clientX - lastX;
-    if (disposablePreview) holder.rotation.x += (e.clientY - lastY) * 0.012;
+    if (disposablePreview || portraitPreview) holder.rotation.x += (e.clientY - lastY) * 0.012;
     lastX = e.clientX;
     lastY = e.clientY;
     holder.rotation.y += dx * 0.012;
@@ -240,7 +241,7 @@ function loop() {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
-  if (!dragging) {
+  if (!dragging && !portraitPreview) {
     spinVel *= 0.92;
     holder.rotation.y += Math.abs(spinVel) > 0.002 ? spinVel : 0.008; // slow turn when left alone
   }
@@ -286,6 +287,7 @@ function removeModel() {
   });
   current = null;
   disposablePreview = false;
+  portraitPreview = false;
 }
 
 export function zoomPreview(direction: number) {
@@ -295,6 +297,25 @@ export function zoomPreview(direction: number) {
 export function mountPreview(box: HTMLElement, model: THREE.Object3D) {
   model.rotation.set(0, 0, -0.2);
   showModel(box, fit(model), true, true);
+}
+
+/** Clone the live rig, including equipped meshes. The game owns its geometry and materials. */
+export function mountPortrait(box: HTMLElement, source: THREE.Object3D) {
+  const model = source.clone(true);
+  model.visible = true;
+  model.position.set(0, 0, 0);
+  model.rotation.set(0, 0, 0);
+  const hidden: THREE.Object3D[] = [];
+  model.traverse((node) => { if (!node.visible || node instanceof THREE.Light) hidden.push(node); });
+  hidden.forEach((node) => node.removeFromParent());
+  showModel(box, fit(model), true);
+  portraitPreview = true;
+}
+
+export function rotatePortrait(x: number, y: number) {
+  if (!portraitPreview) return;
+  holder.rotation.y += x;
+  holder.rotation.x += y;
 }
 
 function showModel(box: HTMLElement, m: THREE.Object3D, interactive: boolean, disposable = false) {
@@ -335,40 +356,66 @@ export function thumbnail(s: Subject, size = 128): Promise<string | null> {
     const icon = iconOf(s);
     if (icon && (await imageOk(icon))) return icon;
     if (!has3D(s)) return null;
-    const r = ensureRenderer();
     const m = await loadModel(s);
-    if (!m) return null;
-    const tScene = new THREE.Scene();
-    tScene.add(new THREE.HemisphereLight(0xdfeaff, 0x30283a, 1.4), key.clone(), rim.clone());
-    const pivot = new THREE.Group();
-    pivot.rotation.set(0.25, 0.6, 0);
-    const clone = m.clone();
-    pivot.add(clone);
-    tScene.add(pivot);
-    const cam = camera.clone();
-    cam.aspect = 1;
-    cam.updateProjectionMatrix();
-    const rt = new THREE.WebGLRenderTarget(size, size, { samples: 4 });
-    rt.texture.colorSpace = THREE.SRGBColorSpace;
-    r.setRenderTarget(rt);
-    r.setClearColor(0x000000, 0);
-    r.clear();
-    r.render(tScene, cam);
-    const px = new Uint8Array(size * size * 4);
-    r.readRenderTargetPixels(rt, 0, 0, size, size, px);
-    r.setRenderTarget(null);
-    rt.dispose();
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = size;
-    const ctx = cv.getContext('2d')!;
-    const img = ctx.createImageData(size, size);
-    for (let y = 0; y < size; y++) img.data.set(px.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4); // flip
-    ctx.putImageData(img, 0, 0);
-    return cv.toDataURL('image/png');
+    return m ? bakeThumbnail(m.clone(), size) : null;
   })();
   thumbs.set(k, p);
   return p;
 }
+function bakeThumbnail(model: THREE.Object3D, size: number) {
+  const r = ensureRenderer();
+  const tScene = new THREE.Scene();
+  tScene.add(new THREE.HemisphereLight(0xdfeaff, 0x30283a, 1.4), key.clone(), rim.clone());
+  const pivot = new THREE.Group();
+  pivot.rotation.set(0.25, 0.6, 0);
+  pivot.add(model);
+  tScene.add(pivot);
+  const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 50);
+  cam.position.set(0, 0.35, 3.2);
+  cam.lookAt(0, 0, 0);
+  cam.aspect = 1;
+  cam.updateProjectionMatrix();
+  const rt = new THREE.WebGLRenderTarget(size, size, { samples: 4 });
+  rt.texture.colorSpace = THREE.SRGBColorSpace;
+  r.setRenderTarget(rt);
+  r.setClearColor(0x000000, 0);
+  r.clear();
+  r.render(tScene, cam);
+  const px = new Uint8Array(size * size * 4);
+  r.readRenderTargetPixels(rt, 0, 0, size, size, px);
+  r.setRenderTarget(null);
+  rt.dispose();
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const ctx = cv.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) img.data.set(px.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4); // flip
+  ctx.putImageData(img, 0, 0);
+  return cv.toDataURL('image/png');
+}
+
+export function equipmentThumbnail(key: string, create: () => THREE.Object3D) {
+  const id = 'equipment:' + key;
+  const cached = thumbs.get(id);
+  if (cached) return cached;
+  const promise = Promise.resolve().then(() => {
+    const model = create();
+    model.rotation.set(0, 0, -0.48);
+    try { return bakeThumbnail(fit(model), 96); }
+    finally {
+      model.traverse((node) => {
+        if (node instanceof THREE.Mesh) {
+          node.geometry.dispose();
+          for (const material of Array.isArray(node.material) ? node.material : [node.material]) material.dispose();
+        }
+      });
+    }
+  }).catch(() => null);
+  if (thumbs.size >= 256) thumbs.delete(thumbs.keys().next().value!);
+  thumbs.set(id, promise);
+  return promise;
+}
+
 function imageOk(src: string) {
   return new Promise<boolean>((res) => { const i = new Image(); i.onload = () => res(true); i.onerror = () => res(false); i.src = src; });
 }
